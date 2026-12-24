@@ -15,6 +15,11 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 🚑 Primero: capturador de crashes nativos (deja traza en
+        // files/ultimo_crash.txt si algo vuelve a morir al abrir).
+        CapturadorCrash.instalar(this);
+        CapturadorCrash.avisarCrashPrevio(this);
+
         // Registrar plugins nativos ANTES de super.onCreate (docs Capacitor).
         registerPlugin(ClonadorPlugin.class);
         super.onCreate(savedInstanceState);

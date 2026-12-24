@@ -40,7 +40,7 @@ def main() -> int:
     print("🧬 Inyectando código nativo CloneTrack…")
 
     # 1. Java (plugin + admin + MainActivity con registro explícito)
-    for nombre in ("ClonadorPlugin.java", "AdminEspacioReceiver.java", "MainActivity.java"):
+    for nombre in ("ClonadorPlugin.java", "AdminEspacioReceiver.java", "MainActivity.java", "CapturadorCrash.java"):
         origen = NATIVO / "java" / "com" / "ridertrack" / "clonetrack" / nombre
         if not origen.exists():
             errores.append(f"falta {origen}")

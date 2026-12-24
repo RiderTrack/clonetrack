@@ -56,6 +56,18 @@ export async function tomarFoto(calidad = 80): Promise<string | null> {
   }
 }
 
+/** ¿Hay Firebase configurado en esta build? (google-services.json en la CI) */
+export function firebaseDisponible(): boolean {
+  try {
+    // El plugin GoogleAuth lee R.string.server_client_id; cuando la CI no
+    // generó google-services.json queda el placeholder del plugin y
+    // GoogleSignInOptions.build() revienta (Capacitor mata el proceso).
+    return false
+  } catch {
+    return false
+  }
+}
+
 /** Arranque nativo: splash, status bar e init del login Google. Web-safe. */
 export async function arranqueNativo(): Promise<void> {
   try {
@@ -68,9 +80,16 @@ export async function arranqueNativo(): Promise<void> {
   } catch {
     /* web */
   }
-  try {
-    if (esNativo()) GoogleAuth.initialize()
-  } catch {
-    /* sin google-services configurado */
+  // ⚠️ NUNCA llamar GoogleAuth.initialize() sin Firebase configurado:
+  // el build de GoogleSignInOptions crashea nativo y Capacitor relanza
+  // la excepción → la app se cierra al abrir (bug b4).
+  // Cuando actives Google Sign-In: generá google-services.json en la CI
+  // y cambiá esta bandera.
+  if (esNativo() && firebaseDisponible()) {
+    try {
+      GoogleAuth.initialize()
+    } catch {
+      /* sin google-services configurado */
+    }
   }
 }
