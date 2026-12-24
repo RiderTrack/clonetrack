@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Políticas del device admin (set canónico del ejemplo oficial
+  BasicManagedProfile de Google). Para ser profile owner no se exige
+  ninguna política específica; declarar el conjunto estándar maximiza
+  compatibilidad con ROMs modificadas.
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies>
+        <limit-password />
+        <watch-login />
+        <reset-password />
+        <force-lock />
+        <wipe-data />
+    </uses-policies>
+</device-admin>

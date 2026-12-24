@@ -8,4 +8,4 @@ key.properties
 *.jks
 *.apk
 .vite
-android
+/android

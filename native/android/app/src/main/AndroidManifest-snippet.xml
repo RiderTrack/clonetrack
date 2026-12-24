@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  🧬 Fragmento que el workflow INYECTA dentro del <application> del
+  AndroidManifest.xml generado por Capacitor (android/app/src/main/).
+  No es un manifest completo: el workflow lo inserta con sed/python
+  antes del </application> de cierre.
+
+  adminEspacio: el receptor que Android convierte en dueño del perfil
+  de trabajo al crear el espacio (profile owner). Debe ser exported y
+  estar protegido con BIND_DEVICE_ADMIN.
+-->
+<receiver
+    android:name="com.ridertrack.clonetrack.AdminEspacioReceiver"
+    android:exported="true"
+    android:label="Espacio CloneTrack"
+    android:permission="android.permission.BIND_DEVICE_ADMIN">
+    <meta-data
+        android:name="android.app.device_admin"
+        android:resource="@xml/politicas_admin" />
+    <intent-filter>
+        <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+    </intent-filter>
+</receiver>
