@@ -70,7 +70,9 @@ public class ClonadorPlugin extends Plugin {
 
     private boolean enEspacio() {
         try {
-            return dpm().isProfileOwnerApp(admin());
+            // isProfileOwnerApp recibe el NOMBRE DE PAQUETE (String): devuelve
+            // true cuando nuestra app es dueña del perfil = lado del espacio.
+            return dpm().isProfileOwnerApp(getContext().getPackageName());
         } catch (Exception e) {
             return false;
         }
