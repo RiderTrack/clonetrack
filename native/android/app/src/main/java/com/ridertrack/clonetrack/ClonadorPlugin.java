@@ -195,6 +195,8 @@ public class ClonadorPlugin extends Plugin {
             } catch (Exception ignore) { /* no instalada aún */ }
             boolean yaVisible = estabaOculta || instaladaEnEspacio(paquete);
             if (!yaVisible) {
+                // API 28+: devuelve true si quedó instalada, false si el
+                // paquete no existe en NINGÚN usuario del dispositivo.
                 boolean ok = dpm.installExistingPackage(admin, paquete);
                 if (!ok) {
                     call.resolve(resultado(false, "no_instalada",
@@ -203,9 +205,6 @@ public class ClonadorPlugin extends Plugin {
                 }
             }
             call.resolve(resultado(true, "ok", "Clon instalado en el espacio"));
-        } catch (android.content.pm.PackageManager.NameNotFoundException nf) {
-            call.resolve(resultado(false, "no_instalada",
-                    "Instalá la app primero en el celular (Play Store) y volvé a intentar"));
         } catch (Exception e) {
             call.resolve(resultado(false, "error", "No se pudo clonar: " + e.getMessage()));
         }
