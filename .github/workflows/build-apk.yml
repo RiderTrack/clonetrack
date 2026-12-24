@@ -1,0 +1,225 @@
+name: Build CloneTrack APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      # 🩹 FIX: android-actions/setup-android se rompió porque Google ELIMINÓ
+      # el paquete legacy 'tools'. El runner ya trae el Android SDK completo;
+      # instalamos defensivamente lo que necesita Capacitor 6 (compileSdk 34).
+      - name: Setup Android SDK (preinstalado en el runner)
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager 2>/dev/null | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null 2>&1 \
+            || echo "⚠️ sdkmanager install falló — confiando en componentes preinstalados"
+          echo "✅ Plataformas:" && ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build React App
+        run: npm run build
+
+      - name: Add Android platform
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          else
+            echo "ℹ️ android/ ya existe — saltando cap add"
+          fi
+
+      - name: Copy web assets to Android
+        run: npx cap copy android
+
+      - name: Sync Capacitor plugins
+        run: npx cap sync android
+
+      # 🧬 CLONETRACK: inyecta el plugin nativo Clonador + el device admin
+      # del espacio (perfil de trabajo) al proyecto Android generado.
+      - name: Inyectar código nativo del clonador
+        run: python3 scripts/inyectar_nativo.py
+
+      # 🎨 ÍCONOS OPCIONALES: si existe android-icons/ se copia ENCIMA del
+      # res/ generado (patrón PlantTrack). Si no, sale el ícono default.
+      - name: Apply launcher icon + splash (si existe android-icons/)
+        run: |
+          if [ -d android-icons ]; then
+            rm -rf android/app/src/main/res/drawable-port-hdpi \
+                   android/app/src/main/res/drawable-port-mdpi \
+                   android/app/src/main/res/drawable-port-xhdpi \
+                   android/app/src/main/res/drawable-port-xxhdpi \
+                   android/app/src/main/res/drawable-port-xxxhdpi \
+                   android/app/src/main/res/drawable-land-hdpi \
+                   android/app/src/main/res/drawable-land-mdpi \
+                   android/app/src/main/res/drawable-land-xhdpi \
+                   android/app/src/main/res/drawable-land-xxhdpi \
+                   android/app/src/main/res/drawable-land-xxxhdpi
+            rm -f android/app/src/main/res/drawable/ic_launcher_background.xml \
+                  android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
+            rmdir android/app/src/main/res/drawable-v24 2>/dev/null || true
+            cp -r android-icons/. android/app/src/main/res/
+            echo "✅ Ícono personalizado aplicado"
+          else
+            echo "⚠️ android-icons/ no existe — APK con ícono default de Capacitor"
+          fi
+
+      # 🏷️ Nombre visible + versión: versionCode automático por número de
+      # ejecución (siempre incremental → actualiza sobre el instalado) y
+      # versionName desde package.json (lo lee el actualizador in-app).
+      - name: Configure app strings + version
+        run: |
+          mkdir -p android/app/src/main/res/values
+          echo '<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name">CloneTrack</string><string name="title_activity_main">CloneTrack</string><string name="package_name">com.ridertrack.clonetrack</string><string name="custom_url_scheme">com.ridertrack.clonetrack</string></resources>' > android/app/src/main/res/values/strings.xml
+          VERSION=$(node -p "require('./package.json').version")
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          echo "✅ versionName $VERSION / versionCode ${{ github.run_number }}"
+
+      # ☁️ FIREBASE: sin google-services.json la app sale en modo 100% local
+      # (no-op). Si algún día activás Google Sign-In, agregá el secret.
+      - name: Setup Firebase (condicional, no-op sin secret)
+        run: |
+          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
+            echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 -d > google-services.json
+            cp google-services.json android/app/google-services.json
+            echo "✅ google-services.json desde secret"
+          elif [ -f google-services.json ]; then
+            cp google-services.json android/app/google-services.json
+            echo "✅ google-services.json del repo"
+          else
+            echo "ℹ️ Sin Firebase — la app funciona en modo local"
+          fi
+
+      - name: Update AndroidManifest permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application|' "$MANIFEST"
+          echo "✅ Permisos en el manifest:" && grep -c "uses-permission" "$MANIFEST"
+
+      - name: Set Gradle permissions
+        run: chmod +x android/gradlew
+
+      - name: Build Release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      # 🔑 KEYSTORE: usa el secret KEYSTORE_BASE64 (keystore ESTABLE) para
+      # que cada APK nuevo se instale ENCIMA del anterior sin desinstalar.
+      # Si no hay secret, genera uno temporario (solo para probar — las
+      # instalaciones NO se actualizarán entre builds).
+      - name: Restore or generate keystore
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "✅ Usando keystore guardado en Secrets"
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > clonetrack.keystore
+          else
+            echo "⚠️ No hay KEYSTORE_BASE64 — generando keystore temporario"
+            keytool -genkeypair \
+              -keystore clonetrack.keystore \
+              -alias clonetrack \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass clonetrack123 \
+              -keypass clonetrack123 \
+              -dname "CN=CloneTrack, OU=Dev, O=Track, L=Lima, S=Lima, C=PE"
+          fi
+
+      - name: Zipalign APK
+        run: |
+          ZIPALIGN=$(find $ANDROID_SDK_ROOT -name "zipalign" | head -1)
+          $ZIPALIGN -v -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk CloneTrack-aligned.apk
+
+      - name: Sign APK
+        run: |
+          APKSIGNER=$(find $ANDROID_SDK_ROOT -name "apksigner" | head -1)
+          VERSION=$(node -p "require('./package.json').version")
+          $APKSIGNER sign --ks clonetrack.keystore --ks-key-alias clonetrack --ks-pass pass:clonetrack123 --key-pass pass:clonetrack123 --out "CloneTrack-v${VERSION}-b${{ github.run_number }}.apk" CloneTrack-aligned.apk
+          echo "✅ APK firmado: CloneTrack-v${VERSION}-b${{ github.run_number }}.apk"
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CloneTrack-APK
+          path: CloneTrack-v*.apk
+          retention-days: 30
+
+      # 🌐 RELEASE PÚBLICA: link directo de descarga. El actualizador
+      # in-app lee esta release (api.github.com → releases/latest) y
+      # compara con la versión instalada → "hay una nueva actualización".
+      # El APK siempre tiene versionCode incremental y la misma firma →
+      # se instala ENCIMA del anterior (actualización, no reinstalación).
+      - name: Publicar GitHub Release (link de descarga pública)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          APK="CloneTrack-v${VERSION}-b${{ github.run_number }}.apk"
+          if ! git rev-parse "refs/tags/$TAG" >/dev/null 2>&1; then
+            git tag "$TAG" || true
+            git push origin "refs/tags/$TAG" || true
+          fi
+          NOTES="CloneTrack v${VERSION} (build ${{ github.run_number }})
+
+          📲 Descargá el APK abajo e instalalo ENCIMA de la versión anterior:
+          no hace falta desinstalar nada, tus clones y cuentas quedan intactos.
+
+          Cuando salga una versión más nueva, la app te avisa sola con el
+          diálogo de actualización."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "CloneTrack v${VERSION}" --notes "$NOTES" --latest
+          else
+            gh release edit "$TAG" --title "CloneTrack v${VERSION}" --notes "$NOTES" --latest || true
+          fi
+          for asset in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+            gh release delete-asset "$TAG" "$asset" -y || true
+          done
+          gh release upload "$TAG" "$APK"
+          echo "🔗 Descarga pública: https://github.com/RiderTrack/clonetrack/releases/download/$TAG/$APK"
+
+      # 🌐 GitHub Pages: publica el build web en docs/ para probar la
+      # app desde el navegador del celular sin instalar nada.
+      - name: Publish web build to GitHub Pages (docs/)
+        run: |
+          rm -rf docs
+          cp -r dist docs
+          touch docs/.nojekyll
+
+      - name: Commit docs (web version)
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "🌐 deploy: web build a docs/ (GitHub Pages)"
+          file_pattern: docs/
