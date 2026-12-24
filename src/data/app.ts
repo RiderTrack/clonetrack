@@ -22,7 +22,7 @@ export interface IdentidadApp {
 export const APP: IdentidadApp = {
   nombre: 'CloneTrack',
   id: 'com.ridertrack.clonetrack',
-  version: '1.0.1',
+  version: '1.0.2',
   prefijoClaves: 'clonetrack',
   acento: '#a855f7',
   descripcion: 'Esqueleto modular para apps de la familia Track — React 19 + Vite 6 + Tailwind 4 + Capacitor 6.',

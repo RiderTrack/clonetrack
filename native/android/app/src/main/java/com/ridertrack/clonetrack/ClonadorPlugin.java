@@ -108,6 +108,94 @@ public class ClonadorPlugin extends Plugin {
     }
 
     /**
+     * Diagnóstico del espacio: junta TODOS los motivos por los que el
+     * asistente de creación puede fallar en este celular, ANTES de
+     * lanzarlo. Así el usuario ve un mensaje accionable ("tu ROM no
+     * lo permite porque X") en lugar del genérico "Comunícate con el
+     * administrador de TI" del asistente del sistema.
+     */
+    @PluginMethod
+    public void diagnosticarEspacio(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean dentro = enEspacio();
+        r.put("enEspacio", dentro);
+
+        // 1) ¿Ya soy dueño del perfil? → nada para crear.
+        if (dentro) {
+            r.put("puede", false);
+            r.put("motivos", new JSArray());
+            r.put("detalle", "Ya estás corriendo DENTRO del espacio ✅");
+            call.resolve(r);
+            return;
+        }
+
+        // 2) ¿El sistema permite provisioning de perfiles en general?
+        boolean permitido = false;
+        try {
+            permitido = dpm().isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
+        } catch (Exception e) { /* algunas ROMs ni implementan la llamada */ }
+        if (!permitido) {
+            r.put("puede", false);
+            r.put("detalle", "Esta ROM no permite crear perfiles de trabajo desde apps (típico de MIUI/HyperOS de Xiaomi, o celular ya administrado por una empresa).");
+            JSArray m = new JSArray();
+            m.put("isProvisioningAllowed = false");
+            // 3) ¿Hay OTRO perfil de trabajo ya presente? En Android solo
+            //    puede existir UNO: si Island/Shelter/Secure Folder u otro
+            //    admin ya ocupa el slot, el asistente siempre falla.
+            if (yaHayOtroPerfil()) {
+                m.put("ya existe otro perfil de trabajo en el celular (solo se permite uno)");
+                r.put("detalle", "Ya existe un espacio de trabajo en el celular (Island, Shelter, Secure Folder, kNOx o admin de empresa) — Android solo permite UNO. Eliminá ese espacio primero y volvé a intentar.");
+            }
+            r.put("motivos", m);
+            call.resolve(r);
+            return;
+        }
+
+        // 3) Motivos secundarios que vuelven el asistente fallido y feo.
+        JSArray motivos = new JSArray();
+        if (yaHayOtroPerfil()) {
+            motivos.put("otro perfil de trabajo existente");
+        }
+        try {
+            UserManager um = getContext().getSystemService(UserManager.class);
+            if (um != null && um.getUserProfiles().size() > 1) {
+                // Hay más de un usuario/perfil activo pero NO somos dueños:
+                // el provisioning de un segundo managed profile falla seguro.
+                motivos.put("ya hay un usuario/perfil adicional (solo se permite un managed profile)");
+            }
+        } catch (Exception ignore) { }
+
+        // 4) Si todo está OK, se puede crear.
+        r.put("puede", motivos.length() == 0);
+        r.put("motivos", motivos);
+        r.put("detalle", motivos.length() == 0
+                ? "Todo listo para crear el espacio ✅"
+                : "El asistente puede fallar: " + joinMotivos(motivos));
+        call.resolve(r);
+    }
+
+    /** ¿Existe un managed profile del que NO somos dueños? */
+    private boolean yaHayOtroPerfil() {
+        try {
+            UserManager um = getContext().getSystemService(UserManager.class);
+            return um != null && um.getUserProfiles().size() > 1 && !enEspacio();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String joinMotivos(JSArray motivos) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (int i = 0; i < motivos.length(); i++) {
+                if (i > 0) sb.append("; ");
+                sb.append(motivos.getString(i));
+            }
+        } catch (JSONException ignore) { }
+        return sb.toString();
+    }
+
+    /**
      * Lanza el asistente del SISTEMA para crear el perfil de trabajo.
      * Solo tiene efecto del lado principal; al terminar, Android abre
      * la app dentro del espacio (AdminEspacioReceiver).
@@ -116,6 +204,20 @@ public class ClonadorPlugin extends Plugin {
     public void crearEspacio(PluginCall call) {
         if (enEspacio()) {
             call.reject("El espacio ya existe (estás corriendo dentro de él)");
+            return;
+        }
+        // Pre-chequeo amigable: si la ROM no lo permite o ya hay otro
+        // perfil, ni gastamos al usuario con el asistente que va a
+        // fallar con "Comunícate con el administrador de TI".
+        boolean permitido = false;
+        try {
+            permitido = dpm().isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
+        } catch (Exception ignore) { }
+        if (!permitido) {
+            String extra = yaHayOtroPerfil()
+                    ? " Ya existe otro espacio de trabajo en el celular (solo se permite uno) — eliminalo primero (Ajustes → Perfil de trabajo → Eliminar)."
+                    : " Tu fabricante bloquea los perfiles de trabajo desde apps de terceros.";
+            call.reject("Esta ROM no permite crear el espacio." + extra);
             return;
         }
         try {

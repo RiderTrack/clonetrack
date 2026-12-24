@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Copy, Download, Info, Loader2, PackageOpen, ShieldCheck, Smartphone, Sparkles } from 'lucide-react'
+import { CheckCircle2, Copy, Download, Info, Loader2, PackageOpen, ShieldCheck, Smartphone, Sparkles, Stethoscope } from 'lucide-react'
 import { APP } from '@/data/app'
 import { KPI } from '@/components/ui/KPI'
 import { Boton } from '@/components/ui/Boton'
 import { Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
 import { obtenerMotor } from '@/core/clonador/motor'
-import type { InfoEspacio } from '@/core/clonador/tipos'
+import type { DiagnosticoEspacio, InfoEspacio } from '@/core/clonador/tipos'
 import { verificarActualizacion, ignorarVersion, type InfoRelease } from '@/core/actualizador/actualizador'
 import { vibrar } from '@/core/natives/plataforma'
 import type { PestannaId } from '@/types'
@@ -24,6 +24,7 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
   const [info, setInfo] = useState<InfoEspacio | null>(null)
   const [modo, setModo] = useState<'principal' | 'espacio'>('principal')
   const [puedeCrear, setPuedeCrear] = useState(false)
+  const [diagnostico, setDiagnostico] = useState<DiagnosticoEspacio | null>(null)
   const [creando, setCreando] = useState(false)
   const [release, setRelease] = useState<InfoRelease | null>(null)
   const [verNotas, setVerNotas] = useState(false)
@@ -33,15 +34,16 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
     ;(async () => {
       try {
         const motor = obtenerMotor()
-        const [infoEspacio, modoActual, puede] = await Promise.all([
+        const [infoEspacio, modoActual, diag] = await Promise.all([
           motor.infoEspacio(),
           motor.modo(),
-          motor.puedeCrearEspacio(),
+          motor.diagnosticarEspacio().catch(() => null),
         ])
         if (!vivo) return
         setInfo(infoEspacio)
         setModo(modoActual)
-        setPuedeCrear(puede)
+        setDiagnostico(diag)
+        setPuedeCrear(diag ? diag.puede : false)
       } catch {
         /* la UI muestra los estados por defecto */
       }
@@ -148,12 +150,19 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
       ) : (
         <div className="rounded-2xl border border-red-300 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/40">
           <p className="flex items-center gap-2 font-semibold text-red-700 dark:text-red-300">
-            <Info className="h-4 w-4" /> Esta ROM no permite crear el espacio
+            <Stethoscope className="h-4 w-4" /> {diagnostico ? 'No se puede crear el espacio en este celular' : 'Esta ROM no permite crear el espacio'}
           </p>
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">
-            Tu fabricante bloquea los perfiles de trabajo desde apps de terceros. Reiniciá el celular e intentá de nuevo; si
-            persiste, avisanos para activar el motor alternativo.
+            {diagnostico?.detalle ??
+              'Tu fabricante bloquea los perfiles de trabajo desde apps de terceros. Reiniciá el celular e intentá de nuevo; si persiste, avisanos para activar el motor alternativo.'}
           </p>
+          {diagnostico && diagnostico.motivos.length > 0 && (
+            <ul className="mt-2 space-y-1 text-xs text-red-600/90 dark:text-red-400/90">
+              {diagnostico.motivos.map((m) => (
+                <li key={m}>• {m}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

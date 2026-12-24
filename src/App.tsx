@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { TemaProvider } from '@/core/theme/TemaProvider'
 import { AuthProvider } from '@/core/auth/useAuth'
 import { ToastProvider } from '@/components/ui/Toast'
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { InicioView } from '@/views/InicioView'
@@ -16,17 +17,21 @@ import type { PestannaId } from '@/types'
 // 🧬 Orquestador CloneTrack — mismo patrón TrackStack:
 // providers → pestañas + toasts + arranque nativo.
 // Inicio = estado del espacio + actualizador de versión.
+// ErrorBoundary: ningún error de render puede dejar la app
+// en pantalla blanca (bug v1.0.1 del catálogo nativo).
 // ═══════════════════════════════════════════════════════════
 
 export default function App() {
   return (
-    <TemaProvider>
-      <AuthProvider>
-        <ToastProvider>
-          <Contenido />
-        </ToastProvider>
-      </AuthProvider>
-    </TemaProvider>
+    <ErrorBoundary>
+      <TemaProvider>
+        <AuthProvider>
+          <ToastProvider>
+            <Contenido />
+          </ToastProvider>
+        </AuthProvider>
+      </TemaProvider>
+    </ErrorBoundary>
   )
 }
 

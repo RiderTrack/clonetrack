@@ -32,6 +32,14 @@ export interface ResultadoClon {
   mensaje?: string
 }
 
+/** Diagnóstico previo a crear el espacio (por qué puede fallar el asistente). */
+export interface DiagnosticoEspacio {
+  puede: boolean
+  enEspacio: boolean
+  detalle: string
+  motivos: string[]
+}
+
 /** Estado general que consume la UI. */
 export interface EstadoEspacioUI {
   cargando: boolean

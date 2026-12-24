@@ -1,4 +1,4 @@
-import type { AppClonable, EstadoClon, InfoEspacio, ResultadoClon } from './tipos'
+import type { AppClonable, DiagnosticoEspacio, EstadoClon, InfoEspacio, ResultadoClon } from './tipos'
 
 // ═══════════════════════════════════════════════════════════
 // 🧬 MOTOR CLONADOR — interfaz unificada.
@@ -15,6 +15,8 @@ export interface MotorClonador {
   espacioCreado(): Promise<boolean>
   /** ¿Esta ROM permite crear el espacio? (provisioning allowed) */
   puedeCrearEspacio(): Promise<boolean>
+  /** Diagnóstico completo: puede + motivos + detalle amigable. */
+  diagnosticarEspacio(): Promise<DiagnosticoEspacio>
   /** Lanza el asistente del sistema para crear el espacio. */
   crearEspacio(): Promise<void>
   /** Catálogo con estado de cada app (afuera y adentro del espacio). */
@@ -67,11 +69,28 @@ class MotorNativo implements MotorClonador {
     const r = await this.llamar<{ valor: boolean }>('puedeCrearEspacio')
     return r.valor
   }
+  async diagnosticarEspacio(): Promise<DiagnosticoEspacio> {
+    // El plugin devuelve {puede, enEspacio, detalle, motivos}.
+    const r = await this.llamar<DiagnosticoEspacio & { valor?: boolean }>('diagnosticarEspacio')
+    if (typeof r.puede === 'boolean') return r
+    // Compatibilidad: si un build viejo no tiene el método, degradar a
+    // la respuesta simple de puedeCrearEspacio.
+    const s = await this.llamar<{ valor: boolean }>('puedeCrearEspacio')
+    return { puede: s.valor, enEspacio: false, detalle: s.valor ? 'Todo listo' : 'ROM sin permiso de provisioning', motivos: [] }
+  }
   async crearEspacio(): Promise<void> {
     await this.llamar('crearEspacio')
   }
   async catalogo(): Promise<AppClonable[]> {
-    return this.llamar<AppClonable[]>('catalogo')
+    // El plugin nativo resuelve con {catalogo: [...]}; el simulador web
+    // devuelve el array pelado. Desenvolvé siempre: si llega un objeto,
+    // sacá el array interno (bug v1.0.1: tratarlo como array directo
+    // explotaba el render de Clonar/Espacio → pantalla blanca).
+    const r = await this.llamar<unknown>('catalogo')
+    if (Array.isArray(r)) return r as AppClonable[]
+    const envuelto = (r as { catalogo?: unknown }).catalogo
+    if (Array.isArray(envuelto)) return envuelto as AppClonable[]
+    throw new Error('Respuesta de catálogo inválida')
   }
   async clonar(paquete: string): Promise<ResultadoClon> {
     return this.llamar<ResultadoClon>('clonar', { paquete })
@@ -104,6 +123,9 @@ class MotorWeb implements MotorClonador {
   }
   async puedeCrearEspacio(): Promise<boolean> {
     return true
+  }
+  async diagnosticarEspacio(): Promise<DiagnosticoEspacio> {
+    return { puede: true, enEspacio: false, detalle: 'Modo demo web: simulación sin celular', motivos: [] }
   }
   async crearEspacio(): Promise<void> {
     localStorage.setItem('clonetrack_espacio_demo', '1')
