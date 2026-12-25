@@ -191,14 +191,26 @@ public class ClonadorPlugin extends Plugin {
     /** Abre la pantalla de Ajustes del sistema → Usuarios / Cuentas. */
     @PluginMethod
     public void abrirAjustesUsuarios(PluginCall call) {
-        try {
-            Intent i = new Intent(android.provider.Settings.ACTION_USER_SETTINGS);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(i);
-            call.resolve();
-        } catch (Exception e) {
-            call.reject("No se pudo abrir Ajustes: " + e.getMessage());
+        // ACTION_USER_SETTINGS es @hide en el SDK público, así que usamos
+        // actions públicas. PRIMARY probada primero; si la ROM no la tiene,
+        // caemos a la lista de cuentas.
+        String[] acciones = {
+                android.provider.Settings.ACTION_SETTINGS,
+                "android.settings.USER_SETTINGS",
+                android.provider.Settings.ACTION_SYNC_SETTINGS,
+        };
+        for (String accion : acciones) {
+            try {
+                Intent i = new Intent(accion);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                call.resolve();
+                return;
+            } catch (Exception e) {
+                /* probar la siguiente */
+            }
         }
+        call.reject("No se pudo abrir Ajustes de usuarios");
     }
 
     /** ¿Existe un managed profile del que NO somos dueños? */
