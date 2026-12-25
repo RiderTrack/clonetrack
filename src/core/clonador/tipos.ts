@@ -32,12 +32,34 @@ export interface ResultadoClon {
   mensaje?: string
 }
 
-/** Diagnóstico previo a crear el espacio (por qué puede fallar el asistente). */
+/**
+ * Diagnóstico del espacio: veredicto con código estable + checks crudos
+ * del sistema tal cual los reporta el celular (para mostrar EN PANTALLA,
+ * como pidió el usuario: FEATURE_MANAGED_USERS e isProvisioningAllowed).
+ */
 export interface DiagnosticoEspacio {
-  puede: boolean
-  enEspacio: boolean
+  /** Veredicto estable — la UI decide el tono y las alternativas según esto. */
+  veredicto: 'ok' | 'sin_feature' | 'perfil_existente' | 'provisioning_bloqueado' | 'low_ram' | 'ya_en_espacio'
+  /** Explicación en criollo del veredicto. */
   detalle: string
-  motivos: string[]
+  /** ── Checks crudos ── */
+  /** PackageManager.hasSystemFeature("android.software.managed_users") */
+  featureManagedUsers: boolean
+  /** DevicePolicyManager.isProvisioningAllowed(ACTION_PROVISION_MANAGED_PROFILE) */
+  provisioningAllowed: boolean
+  /** ActivityManager.isLowRamDevice() — true en Android Go / ro.config.low_ram */
+  lowRamDevice: boolean
+  /** UserManager.supportsMultipleUsers() (API 24+, false en Go) */
+  multiUsuario: boolean
+  /** ¿Estamos corriendo dentro del perfil de trabajo? */
+  enEspacio: boolean
+  /** ¿Ya existe otro managed profile ajeno? */
+  yaHayOtroPerfil: boolean
+  /** Datos del equipo, para el panel técnico. */
+  androidVersion: string
+  sdk: number
+  modelo: string
+  fabricante: string
 }
 
 /** Estado general que consume la UI. */

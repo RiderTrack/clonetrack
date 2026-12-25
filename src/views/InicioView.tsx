@@ -11,6 +11,11 @@ import { verificarActualizacion, ignorarVersion, type InfoRelease } from '@/core
 import { vibrar } from '@/core/natives/plataforma'
 import type { PestannaId } from '@/types'
 
+/** true → "SÍ" en verde, false → "NO" en rojo (para los checks crudos). */
+function siNo(v: boolean) {
+  return v ? 'SÍ ✅' : 'NO ❌'
+}
+
 // ═══════════════════════════════════════════════════════════
 // 🏠 INICIO — estado del espacio de clonación + actualizador.
 // Reemplaza al DashboardView del esqueleto: los KPIs muestran la
@@ -28,6 +33,7 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
   const [creando, setCreando] = useState(false)
   const [release, setRelease] = useState<InfoRelease | null>(null)
   const [verNotas, setVerNotas] = useState(false)
+  const [verAlternativas, setVerAlternativas] = useState(false)
 
   useEffect(() => {
     let vivo = true
@@ -43,7 +49,8 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
         setInfo(infoEspacio)
         setModo(modoActual)
         setDiagnostico(diag)
-        setPuedeCrear(diag ? diag.puede : false)
+        // Puede crear solo si el veredicto lo permite (ok = soporte sano).
+        setPuedeCrear(!!diag && diag.veredicto === 'ok')
       } catch {
         /* la UI muestra los estados por defecto */
       }
@@ -69,6 +76,13 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
 
   async function crearEspacio() {
     vibrar()
+    // Gate local con el veredicto del diagnóstico: en un equipo sin
+    // soporte no gastamos al usuario con el asistente del sistema (que
+    // muestra el genérico "Comunícate con el administrador de TI").
+    if (diagnostico && diagnostico.veredicto === 'sin_feature') {
+      setVerAlternativas(true)
+      return
+    }
     setCreando(true)
     try {
       await obtenerMotor().crearEspacio()
@@ -76,7 +90,7 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
       // ya corre dentro del espacio (la Activity se reabre allá).
       mostrar('Seguí los pasos del asistente del sistema', 'info', 3500)
     } catch (e) {
-      mostrar(e instanceof Error ? e.message : 'No se pudo crear el espacio', 'error', 4000)
+      mostrar(e instanceof Error ? e.message : 'No se pudo crear el espacio', 'error', 4200)
     } finally {
       setCreando(false)
     }
@@ -150,19 +164,35 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
       ) : (
         <div className="rounded-2xl border border-red-300 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/40">
           <p className="flex items-center gap-2 font-semibold text-red-700 dark:text-red-300">
-            <Stethoscope className="h-4 w-4" /> {diagnostico ? 'No se puede crear el espacio en este celular' : 'Esta ROM no permite crear el espacio'}
+            <Stethoscope className="h-4 w-4" /> No se puede crear el espacio en este celular
           </p>
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">
-            {diagnostico?.detalle ??
-              'Tu fabricante bloquea los perfiles de trabajo desde apps de terceros. Reiniciá el celular e intentá de nuevo; si persiste, avisanos para activar el motor alternativo.'}
+            {diagnostico?.detalle ?? 'El diagnóstico de tu celular no está disponible — actualizá la app.'}
           </p>
-          {diagnostico && diagnostico.motivos.length > 0 && (
-            <ul className="mt-2 space-y-1 text-xs text-red-600/90 dark:text-red-400/90">
-              {diagnostico.motivos.map((m) => (
-                <li key={m}>• {m}</li>
-              ))}
-            </ul>
+          {diagnostico && (
+            <div className="mt-3 rounded-xl border border-red-200 bg-white/60 p-3 dark:border-red-900/60 dark:bg-neutral-900/60">
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-red-500">
+                Diagnóstico del sistema (valores crudos)
+              </p>
+              <ul className="space-y-1 font-mono text-[11px] text-red-700 dark:text-red-300">
+                <li>FEATURE_MANAGED_USERS: {siNo(diagnostico.featureManagedUsers)}</li>
+                <li>isProvisioningAllowed(): {siNo(diagnostico.provisioningAllowed)}</li>
+                <li>isLowRamDevice (Android Go): {siNo(diagnostico.lowRamDevice)}</li>
+                <li>supportsMultipleUsers(): {siNo(diagnostico.multiUsuario)}</li>
+                <li>equipo: {diagnostico.fabricante} {diagnostico.modelo} · Android {diagnostico.androidVersion} (SDK {diagnostico.sdk})</li>
+              </ul>
+            </div>
           )}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            {diagnostico?.veredicto === 'perfil_existente' && (
+              <Boton variante="secundario" onClick={() => obtenerMotor().abrirAjustesUsuarios().catch(() => mostrar('No se pudo abrir Ajustes', 'error'))}>
+                Abrir Ajustes → Usuarios
+              </Boton>
+            )}
+            <Boton variante="primario" onClick={() => setVerAlternativas(true)}>
+              Ver alternativas sin root
+            </Boton>
+          </div>
         </div>
       )}
 
@@ -217,6 +247,46 @@ export function InicioView({ irA }: { irA: (p: PestannaId) => void }) {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* 🧭 Alternativas cuando el equipo no soporta perfiles de trabajo */}
+      <Modal abierto={verAlternativas} onCerrar={() => setVerAlternativas(false)} titulo="🧭 Alternativas sin root para este celular">
+        <div className="space-y-3 text-sm text-neutral-600 dark:text-neutral-300">
+          <p>
+            <b>Tu celular no soporta perfiles de trabajo</b> (FEATURE_MANAGED_USERS = NO). Eso no se puede cambiar sin
+            root: es una decisión del fabricante. Estas son las vías reales para tener dos cuentas:
+          </p>
+          <div className="rounded-xl bg-neutral-100 p-3 dark:bg-neutral-800">
+            <p className="font-semibold text-neutral-900 dark:text-white">1. App Twin de HiOS (nativo, gratis) ⭐</p>
+            <p className="mt-1 text-xs">
+              Tu TECNO ya trae esta función: <b>Ajustes → App Twin / Aplicación gemela</b>. Clona WhatsApp, Facebook,
+              Telegram y más con soporte completo del sistema — notificaciones y Play Integrity funcionan igual que la
+              original. Es la mejor opción para apps bancarias tipo Yape (usá siempre cuentas legítimas propias).
+            </p>
+          </div>
+          <div className="rounded-xl bg-neutral-100 p-3 dark:bg-neutral-800">
+            <p className="font-semibold text-neutral-900 dark:text-white">2. Contenedor tipo VirtualApp (sin root)</p>
+            <p className="mt-1 text-xs">
+              Apps como Dual Apps / Parallel Space corren la app dentro de un espacio virtual del mismo usuario.
+              <b> Limitaciones:</b> más RAM/CPU (pesado para 4 GB), detección de "ambiente virtual" por apps bancarias
+              (algunas se niegan a abrir), sin notificaciones confiables en algunos casos y riesgo de ban en apps que
+              detectan el hook. Va bien para redes sociales; para bancos es la peor opción.
+            </p>
+          </div>
+          <div className="rounded-xl bg-neutral-100 p-3 dark:bg-neutral-800">
+            <p className="font-semibold text-neutral-900 dark:text-white">3. Virtualización completa (VM) — NO viable acá</p>
+            <p className="mt-1 text-xs">
+              La virtualización real de Android (AVF/pKVM, y apps tipo VMOS que levantan un Android completo) requiere
+              soporte de kernel: los equipos compatibles son Pixel 6/7 en adelante y gamas altas recientes con ARM64
+              top. Tu Unisoc T606 con Android Go <b>no puede</b>: VMOS no existe para tu chip sin root, y el T606 no
+              tiene pKVM. Descartala.
+            </p>
+          </div>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            Resumen: para dos cuentas de Yape/WhatsApp en tu TECNO, usá <b>App Twin</b> (nativo del fabricante). CloneTrack
+            sigue siendo útil en celulares que sí soportan perfiles (la mayoría de gama media/alta con Android 8+).
+          </p>
+        </div>
       </Modal>
     </div>
   )

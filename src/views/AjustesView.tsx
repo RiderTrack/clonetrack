@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Bot, Cloud, Database, Eye, EyeOff, Info, KeyRound, LogIn, LogOut, Palette, RotateCcw, Upload, User } from 'lucide-react'
+import { Bot, Cloud, Database, Eye, EyeOff, Info, KeyRound, LogIn, LogOut, Palette, RotateCcw, Stethoscope, Upload, User } from 'lucide-react'
 import { APP } from '@/data/app'
 import { leer, guardar, descargarRespaldo, importarRespaldo, contarClaves } from '@/core/storage/almacenamiento'
 import { respaldarNube, restaurarNube } from '@/core/sync/sync'
@@ -8,6 +8,7 @@ import { useTema } from '@/core/theme/TemaProvider'
 import { useAuth } from '@/core/auth/useAuth'
 import { useToast } from '@/components/ui/Toast'
 import { Boton } from '@/components/ui/Boton'
+import { DiagnosticoPanel } from '@/components/ui/DiagnosticoPanel'
 import { firebaseConfigurado } from '@/services/firebase'
 import { plataformaActual, vibrar } from '@/core/natives/plataforma'
 import { AJUSTES_POR_DEFECTO, type Ajustes, type Tema } from '@/types'
@@ -258,6 +259,14 @@ export function AjustesView() {
         ) : (
           <p className="text-sm text-neutral-500 dark:text-neutral-400">Sin Firebase configurado no hay cuentas — modo 100% local.</p>
         )}
+      </section>
+
+      {/* ── Diagnóstico del equipo ───────────────────────── */}
+      <section className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-neutral-400">
+          <Stethoscope className="h-4 w-4" /> Diagnóstico del equipo
+        </h2>
+        <DiagnosticoPanel />
       </section>
 
       {/* ── Acerca de ──────────────────────────────────── */}

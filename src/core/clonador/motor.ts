@@ -17,6 +17,8 @@ export interface MotorClonador {
   puedeCrearEspacio(): Promise<boolean>
   /** Diagnóstico completo: puede + motivos + detalle amigable. */
   diagnosticarEspacio(): Promise<DiagnosticoEspacio>
+  /** Abre Ajustes del sistema → Usuarios (para borrar perfiles viejos). */
+  abrirAjustesUsuarios(): Promise<void>
   /** Lanza el asistente del sistema para crear el espacio. */
   crearEspacio(): Promise<void>
   /** Catálogo con estado de cada app (afuera y adentro del espacio). */
@@ -70,13 +72,13 @@ class MotorNativo implements MotorClonador {
     return r.valor
   }
   async diagnosticarEspacio(): Promise<DiagnosticoEspacio> {
-    // El plugin devuelve {puede, enEspacio, detalle, motivos}.
-    const r = await this.llamar<DiagnosticoEspacio & { valor?: boolean }>('diagnosticarEspacio')
-    if (typeof r.puede === 'boolean') return r
-    // Compatibilidad: si un build viejo no tiene el método, degradar a
-    // la respuesta simple de puedeCrearEspacio.
-    const s = await this.llamar<{ valor: boolean }>('puedeCrearEspacio')
-    return { puede: s.valor, enEspacio: false, detalle: s.valor ? 'Todo listo' : 'ROM sin permiso de provisioning', motivos: [] }
+    // v1.0.3: el plugin devuelve veredicto + checks crudos del equipo.
+    const r = await this.llamar<DiagnosticoEspacio>('diagnosticarEspacio')
+    if (r && typeof r.veredicto === 'string') return r
+    throw new Error('Diagnóstico no disponible en esta versión — actualizá la app')
+  }
+  async abrirAjustesUsuarios(): Promise<void> {
+    await this.llamar('abrirAjustesUsuarios')
   }
   async crearEspacio(): Promise<void> {
     await this.llamar('crearEspacio')
@@ -125,7 +127,23 @@ class MotorWeb implements MotorClonador {
     return true
   }
   async diagnosticarEspacio(): Promise<DiagnosticoEspacio> {
-    return { puede: true, enEspacio: false, detalle: 'Modo demo web: simulación sin celular', motivos: [] }
+    return {
+      veredicto: 'ok',
+      detalle: 'Modo demo web: simulación sin celular (acá el navegador siempre "puede").',
+      featureManagedUsers: true,
+      provisioningAllowed: true,
+      lowRamDevice: false,
+      multiUsuario: true,
+      enEspacio: false,
+      yaHayOtroPerfil: false,
+      androidVersion: 'web',
+      sdk: 0,
+      modelo: 'Navegador',
+      fabricante: 'Demo',
+    }
+  }
+  async abrirAjustesUsuarios(): Promise<void> {
+    /* web: no hay ajustes de usuarios que abrir */
   }
   async crearEspacio(): Promise<void> {
     localStorage.setItem('clonetrack_espacio_demo', '1')

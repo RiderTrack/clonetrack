@@ -1,10 +1,12 @@
 package com.ridertrack.clonetrack;
 
+import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.UserManager;
 
 import com.getcapacitor.JSArray;
@@ -14,7 +16,6 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -108,70 +109,96 @@ public class ClonadorPlugin extends Plugin {
     }
 
     /**
-     * Diagnóstico del espacio: junta TODOS los motivos por los que el
-     * asistente de creación puede fallar en este celular, ANTES de
-     * lanzarlo. Así el usuario ve un mensaje accionable ("tu ROM no
-     * lo permite porque X") en lugar del genérico "Comunícate con el
-     * administrador de TI" del asistente del sistema.
+     * Diagnóstico del espacio: checks crudos del SISTEMA (feature, RAM,
+     * usuarios) + veredicto con código estable. La UI muestra los valores
+     * crudos tal cual para que el usuario vea exactamente qué reporta su
+     * celular ( pedido: "que la app compruebe FEATURE_MANAGED_USERS e
+     * isProvisioningAllowed() y me muestre el resultado en pantalla" ).
      */
     @PluginMethod
     public void diagnosticarEspacio(PluginCall call) {
+        Context ctx = getContext();
         JSObject r = new JSObject();
-        boolean dentro = enEspacio();
-        r.put("enEspacio", dentro);
 
-        // 1) ¿Ya soy dueño del perfil? → nada para crear.
-        if (dentro) {
-            r.put("puede", false);
-            r.put("motivos", new JSArray());
-            r.put("detalle", "Ya estás corriendo DENTRO del espacio ✅");
-            call.resolve(r);
-            return;
-        }
-
-        // 2) ¿El sistema permite provisioning de perfiles en general?
-        boolean permitido = false;
+        // ── Checks crudos del sistema ───────────────────────────────
+        boolean featureManagedUsers = false;
         try {
-            permitido = dpm().isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
-        } catch (Exception e) { /* algunas ROMs ni implementan la llamada */ }
-        if (!permitido) {
-            r.put("puede", false);
-            r.put("detalle", "Esta ROM no permite crear perfiles de trabajo desde apps (típico de MIUI/HyperOS de Xiaomi, o celular ya administrado por una empresa).");
-            JSArray m = new JSArray();
-            m.put("isProvisioningAllowed = false");
-            // 3) ¿Hay OTRO perfil de trabajo ya presente? En Android solo
-            //    puede existir UNO: si Island/Shelter/Secure Folder u otro
-            //    admin ya ocupa el slot, el asistente siempre falla.
-            if (yaHayOtroPerfil()) {
-                m.put("ya existe otro perfil de trabajo en el celular (solo se permite uno)");
-                r.put("detalle", "Ya existe un espacio de trabajo en el celular (Island, Shelter, Secure Folder, kNOx o admin de empresa) — Android solo permite UNO. Eliminá ese espacio primero y volvé a intentar.");
-            }
-            r.put("motivos", m);
-            call.resolve(r);
-            return;
-        }
-
-        // 3) Motivos secundarios que vuelven el asistente fallido y feo.
-        JSArray motivos = new JSArray();
-        if (yaHayOtroPerfil()) {
-            motivos.put("otro perfil de trabajo existente");
-        }
+            featureManagedUsers = ctx.getPackageManager()
+                    .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS);
+        } catch (Exception e) { /* ROM rota: tratamos como no soportado */ }
+        boolean provisioningAllowed = false;
         try {
-            UserManager um = getContext().getSystemService(UserManager.class);
-            if (um != null && um.getUserProfiles().size() > 1) {
-                // Hay más de un usuario/perfil activo pero NO somos dueños:
-                // el provisioning de un segundo managed profile falla seguro.
-                motivos.put("ya hay un usuario/perfil adicional (solo se permite un managed profile)");
+            provisioningAllowed = dpm().isProvisioningAllowed(
+                    DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
+        } catch (Exception e) { /* ídem */ }
+        boolean lowRam = false;
+        try {
+            ActivityManager am = ctx.getSystemService(ActivityManager.class);
+            lowRam = am != null && am.isLowRamDevice();
+        } catch (Exception e) { /* ídem */ }
+        boolean multiUsuario = false;
+        try {
+            // supportsMultipleUsers() es static y API 24+: en SDK viejo ni
+            // existe el método (NoSuchMethodError), por eso el guard.
+            if (Build.VERSION.SDK_INT >= 24) {
+                multiUsuario = UserManager.supportsMultipleUsers();
             }
-        } catch (Exception ignore) { }
+        } catch (Exception e) { /* ídem */ }
 
-        // 4) Si todo está OK, se puede crear.
-        r.put("puede", motivos.length() == 0);
-        r.put("motivos", motivos);
-        r.put("detalle", motivos.length() == 0
-                ? "Todo listo para crear el espacio ✅"
-                : "El asistente puede fallar: " + joinMotivos(motivos));
+        r.put("featureManagedUsers", featureManagedUsers);
+        r.put("provisioningAllowed", provisioningAllowed);
+        r.put("lowRamDevice", lowRam);
+        r.put("multiUsuario", multiUsuario);
+        r.put("enEspacio", enEspacio());
+        r.put("androidVersion", Build.VERSION.RELEASE);
+        r.put("sdk", Build.VERSION.SDK_INT);
+        r.put("modelo", Build.MODEL);
+        r.put("fabricante", Build.MANUFACTURER);
+        r.put("yaHayOtroPerfil", yaHayOtroPerfil());
+
+        // ── Veredicto con código estable ────────────────────────────
+        // El orden importa: cada causa descarta las siguientes.
+        String codigoVeredicto;
+        String detalle;
+        if (enEspacio()) {
+            codigoVeredicto = "ya_en_espacio";
+            detalle = "Ya estás corriendo DENTRO del espacio de clonación — no hay nada que crear.";
+        } else if (!featureManagedUsers) {
+            codigoVeredicto = "sin_feature";
+            detalle = "Este celular NO declara soporte de perfiles de trabajo (FEATURE_MANAGED_USERS = false). "
+                    + (lowRam
+                        ? "Tu ROM es Android Go / low-RAM (isLowRamDevice = true): Android deshabilita los perfiles de trabajo en estos equipos por diseño, no es algo que la app pueda activar."
+                        : "La ROM (HiOS/Transsion) lo omite o lo bloquea desde apps de terceros.");
+        } else if (yaHayOtroPerfil()) {
+            codigoVeredicto = "perfil_existente";
+            detalle = "Ya existe otro perfil de trabajo en el celular (solo se permite uno). Eliminá ese espacio primero: Ajustes → Cuentas → Perfil de trabajo → Eliminar.";
+        } else if (!provisioningAllowed) {
+            codigoVeredicto = "provisioning_bloqueado";
+            detalle = "El sistema declara la feature pero isProvisioningAllowed() = false: esta ROM bloquea el alta de perfiles desde apps de terceros (o el equipo está administrado por una empresa).";
+        } else if (lowRam) {
+            codigoVeredicto = "low_ram";
+            detalle = "Equipo low-RAM (Android Go): aunque la feature existe, el asistente suele fallar por memoria. Si falla, vas a ver el motivo exacto acá.";
+        } else {
+            codigoVeredicto = "ok";
+            detalle = "Tu celular soporta perfiles de trabajo y el provisioning está habilitado ✅";
+        }
+
+        r.put("veredicto", codigoVeredicto);
+        r.put("detalle", detalle);
         call.resolve(r);
+    }
+
+    /** Abre la pantalla de Ajustes del sistema → Usuarios / Cuentas. */
+    @PluginMethod
+    public void abrirAjustesUsuarios(PluginCall call) {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_USER_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("No se pudo abrir Ajustes: " + e.getMessage());
+        }
     }
 
     /** ¿Existe un managed profile del que NO somos dueños? */
@@ -184,16 +211,6 @@ public class ClonadorPlugin extends Plugin {
         }
     }
 
-    private String joinMotivos(JSArray motivos) {
-        StringBuilder sb = new StringBuilder();
-        try {
-            for (int i = 0; i < motivos.length(); i++) {
-                if (i > 0) sb.append("; ");
-                sb.append(motivos.getString(i));
-            }
-        } catch (JSONException ignore) { }
-        return sb.toString();
-    }
 
     /**
      * Lanza el asistente del SISTEMA para crear el perfil de trabajo.
@@ -209,6 +226,16 @@ public class ClonadorPlugin extends Plugin {
         // Pre-chequeo amigable: si la ROM no lo permite o ya hay otro
         // perfil, ni gastamos al usuario con el asistente que va a
         // fallar con "Comunícate con el administrador de TI".
+        boolean featureOk = false;
+        try {
+            featureOk = getContext().getPackageManager()
+                    .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS);
+        } catch (Exception ignore) { }
+        if (!featureOk) {
+            call.reject("SIN_SOPORTE: Este celular no soporta perfiles de trabajo (FEATURE_MANAGED_USERS = false). "
+                    + "No es un error de la app: es una limitación de tu equipo/ROM. Mirá las alternativas sin root en la pantalla de Inicio.");
+            return;
+        }
         boolean permitido = false;
         try {
             permitido = dpm().isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
